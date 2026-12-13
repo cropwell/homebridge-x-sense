@@ -313,18 +313,24 @@ describe('XsenseApi', () => {
       await api.getDeviceList(); // Populate lastKnownDevices
       await api.connectMqtt();
 
-      expect(mockedAws4Sign).toHaveBeenCalledWith(
-        expect.objectContaining({
-          host: hardcodedEndpoint,
-          region: hardcodedRegion,
-        }),
-        expect.anything(),
-      );
-
       expect(mockedMqttConnect).toHaveBeenCalledWith(
         `wss://${hardcodedEndpoint}/mqtt`,
-        expect.objectContaining({ wsOptions: { headers: { Authorization: 'signed' } } }),
+        expect.objectContaining({ transformWsUrl: expect.any(Function) }),
       );
+
+      // Headers are signed on every connection attempt, not once up front.
+      const connectOpts = mockedMqttConnect.mock.calls[mockedMqttConnect.mock.calls.length - 1][1];
+      mockedAws4Sign.mockClear();
+      const wsOpts: any = { wsOptions: {} };
+      const url = `wss://${hardcodedEndpoint}/mqtt`;
+      expect(connectOpts.transformWsUrl(url, wsOpts)).toBe(url);
+      connectOpts.transformWsUrl(url, wsOpts);
+      expect(mockedAws4Sign).toHaveBeenCalledTimes(2);
+      expect(mockedAws4Sign).toHaveBeenCalledWith(
+        expect.objectContaining({ host: hardcodedEndpoint, region: hardcodedRegion }),
+        expect.anything(),
+      );
+      expect(wsOpts.wsOptions.headers).toEqual({ Authorization: 'signed' });
 
       // Simulate the 'connect' event to trigger subscriptions
       const connectCallback = mockMqttClient.on.mock.calls.find(call => call[0] === 'connect')[1];

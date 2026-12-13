@@ -315,24 +315,28 @@ export class XsenseApi extends EventEmitter {
 
       this.log.info(`Connecting to MQTT broker at wss://${sanitized}/mqtt`);
 
-      const signOpts: any = {
+      // SigV4 headers are only accepted by AWS IoT for ~5 minutes, so they are re-signed
+      // on every connection attempt (including mqtt.js automatic reconnects).
+      const signHeaders = () => aws4.sign({
         host: sanitized,
         path: '/mqtt',
         service: 'iotdevicegateway',
         region,
         method: 'GET',
-      };
-      const signed = aws4.sign(signOpts, {
+      }, {
         accessKeyId: creds.accessKeyId,
         secretAccessKey: creds.secretAccessKey,
         sessionToken: creds.sessionToken,
-      });
+      }).headers;
 
       this.mqttClient = mqttConnect(`wss://${sanitized}/mqtt`, {
         protocol: 'wss',
         clientId: `homebridge-xsense_${Math.random().toString(16).substring(2, 10)}`,
         reconnectPeriod: 5000,
-        wsOptions: { headers: signed.headers },
+        transformWsUrl: (url: string, opts: any) => {
+          opts.wsOptions = { ...opts.wsOptions, headers: signHeaders() };
+          return url;
+        },
       } as any);
 
       this.mqttClient.on('connect', () => {
